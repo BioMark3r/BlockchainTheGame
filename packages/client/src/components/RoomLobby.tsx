@@ -44,6 +44,19 @@ export default function RoomLobby() {
       !!sessionStorage.getItem('btg_playerToken')
     )
   }, [])
+
+  useEffect(() => {
+    function fetchStats() {
+      fetch('/api/stats')
+        .then((r) => r.json())
+        .then((d: { gamesInProgress: number }) => setGamesInProgress(d.gamesInProgress))
+        .catch(() => {})
+    }
+    fetchStats()
+    const id = setInterval(fetchStats, 15_000)
+    return () => clearInterval(id)
+  }, [])
+  const [gamesInProgress, setGamesInProgress] = useState<number | null>(null)
   const [showHowToPlay, setShowHowToPlay] = useState(false)
   const error = useGameStore((s) => s.error)
   const roomCode = useGameStore((s) => s.roomCode)
@@ -181,6 +194,12 @@ export default function RoomLobby() {
         <p className="text-center text-gray-400 text-sm mb-2">
           Build the longest chain. Earn the most credits.
         </p>
+        {gamesInProgress !== null && (
+          <p className="text-center text-xs text-gray-600 mb-2">
+            <span className={`inline-block w-1.5 h-1.5 rounded-full mr-1.5 align-middle ${gamesInProgress > 0 ? 'bg-green-500 animate-pulse' : 'bg-gray-600'}`} />
+            {gamesInProgress === 0 ? 'No games in progress' : `${gamesInProgress} game${gamesInProgress === 1 ? '' : 's'} in progress`}
+          </p>
+        )}
         <div className="text-center mb-6">
           <button
             onClick={() => setShowHowToPlay(true)}

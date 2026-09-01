@@ -144,6 +144,15 @@ export class RoomManager {
     return this.rooms.entries()
   }
 
+  /** Count rooms where a game is actively in progress */
+  countActiveGames(): number {
+    let count = 0
+    for (const room of this.rooms.values()) {
+      if (room.gameState?.phase === 'playing') count++
+    }
+    return count
+  }
+
   destroyRoom(roomCode: string): void {
     const room = this.rooms.get(roomCode)
     if (!room) return

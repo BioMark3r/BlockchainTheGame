@@ -47,6 +47,11 @@ const httpServer = createServer(async (req, res) => {
     return
   }
 
+  if (req.method === 'GET' && url === '/api/stats') {
+    jsonResponse(res, 200, { gamesInProgress: rooms.countActiveGames() })
+    return
+  }
+
   const handled = await handleLeaderboardRoute(req, res)
   if (handled) return
   res.writeHead(200, { 'Content-Type': 'text/plain' })
