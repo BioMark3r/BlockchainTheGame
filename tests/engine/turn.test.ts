@@ -93,8 +93,10 @@ describe('applyAction — PLAY_CARD', () => {
 
   it('FORK card ends the game', () => {
     const card = makeCard(CardType.FORK, 'fork-1')
+    const b = (id: string) => ({ id, publishedBy: 'player1' as const, transactions: [], isPending: false, creditsAwarded: {} })
     const state = makeState({
       players: [makePlayer('player1', { hand: [card] }), makePlayer('player2')],
+      chain: [b('b1'), b('b2'), b('b3')],
     })
     const result = applyAction(state, { type: 'PLAY_CARD', playerId: 'player1', cardId: 'fork-1' })
     expect(result.success).toBe(true)
@@ -381,8 +383,9 @@ describe('CHAIN_REORG after CHAIN_SPLIT', () => {
     const block = {
       id: 'b-1',
       publishedBy: 'player2' as const,
-      transactions: [tx1, tx2, tx3] as [typeof tx1, typeof tx2, typeof tx3],
+      transactions: [tx1, tx2, tx3],
       isPending: false,
+      creditsAwarded: {},
     }
     const state = makeState({
       players: [makePlayer('player1', { hand: [reorg] }), makePlayer('player2')],
@@ -401,19 +404,20 @@ describe('CHAIN_REORG after CHAIN_SPLIT', () => {
 // Invalid Transaction — no credit reversal
 // ---------------------------------------------------------------------------
 
-describe('INVALID_TRANSACTION — no credit reversal', () => {
-  it('removes block but does not reverse previously awarded credits', () => {
+describe('INVALID_TRANSACTION — credit deduction', () => {
+  it('removes block and deducts credits tracked in creditsAwarded', () => {
     const it1 = makeCard(CardType.INVALID_TRANSACTION, 'it-1')
     const tx1 = makeCard(CardType.TRANSACTION, 'tx-1')
     const tx2 = makeCard(CardType.TRANSACTION, 'tx-2')
     const tx3 = makeCard(CardType.TRANSACTION, 'tx-3')
+    // Block with 3 credits tracked as awarded to player2
     const block = {
       id: 'b-1',
       publishedBy: 'player2' as const,
-      transactions: [tx1, tx2, tx3] as [typeof tx1, typeof tx2, typeof tx3],
+      transactions: [tx1, tx2, tx3],
       isPending: false,
+      creditsAwarded: { player2: 3 },
     }
-    // Give player2 some credits simulating they were already earned
     const state = makeState({
       players: [
         makePlayer('player1', { hand: [it1] }),
@@ -429,7 +433,33 @@ describe('INVALID_TRANSACTION — no credit reversal', () => {
     })
     expect(result.success).toBe(true)
     expect(result.state.chain).toHaveLength(0)
-    expect(result.state.players[1]!.credits).toBe(5) // credits not reversed
+    expect(result.state.players[1]!.credits).toBe(2) // 5 - 3 deducted
+  })
+
+  it('does not reduce credits below zero', () => {
+    const it1 = makeCard(CardType.INVALID_TRANSACTION, 'it-1')
+    const block = {
+      id: 'b-1',
+      publishedBy: 'player2' as const,
+      transactions: [],
+      isPending: false,
+      creditsAwarded: { player2: 10 },
+    }
+    const state = makeState({
+      players: [
+        makePlayer('player1', { hand: [it1] }),
+        makePlayer('player2', { credits: 3 }),
+      ],
+      chain: [block],
+    })
+    const result = applyAction(state, {
+      type: 'PLAY_CARD',
+      playerId: 'player1',
+      cardId: 'it-1',
+      targetBlockId: 'b-1',
+    })
+    expect(result.success).toBe(true)
+    expect(result.state.players[1]!.credits).toBe(0) // floored at 0
   })
 })
 

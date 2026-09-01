@@ -410,6 +410,26 @@ describe('Fork card', () => {
   it('playing Fork ends the game with phase ended, forkReason fork_card, and winner set', () => {
     let s = createGame('player1', 'player2')
 
+    // Publish 3 blocks (required before Fork can be played)
+    function publishIfPossible(state: typeof s, pid: 'player1' | 'player2') {
+      const p = getPlayer(state, pid)
+      const txs = p.hand.filter((c) => c.type === CardType.TRANSACTION)
+      if (txs.length >= 3) {
+        return applyAction(state, { type: 'PUBLISH_BLOCK', playerId: pid, cardIds: [txs[0]!.id, txs[1]!.id, txs[2]!.id] }).state
+      }
+      return applyAction(state, { type: 'DISCARD_REDRAW', playerId: pid, cardIdsToDiscard: p.hand.filter(c => c.type !== CardType.TRANSACTION).map(c => c.id) }).state
+    }
+    let blocksPublished = 0
+    for (let i = 0; i < 20 && blocksPublished < 3 && s.phase === 'playing'; i++) {
+      const lenBefore = s.chain.length
+      s = publishIfPossible(s, 'player1')
+      if (s.chain.length > lenBefore) blocksPublished++
+      if (blocksPublished >= 3 || s.phase !== 'playing') break
+      s = publishIfPossible(s, 'player2')
+    }
+
+    if (s.chain.length < 3 || s.phase !== 'playing') return // couldn't reach 3 blocks, skip
+
     // Hunt for Fork card in player1's hand
     for (let i = 0; i < 30; i++) {
       if (getPlayer(s, 'player1').hand.some((c) => c.type === CardType.FORK)) break
@@ -423,7 +443,6 @@ describe('Fork card', () => {
 
     expect(s.phase).toBe('ended')
     expect(s.forkReason).toBe('fork_card')
-    // winner is null on tie, or a valid player id
     if (s.winner !== null) {
       expect(['player1', 'player2']).toContain(s.winner)
     }

@@ -89,7 +89,7 @@ describe('FRAUD_PROOF', () => {
       pendingBatches: [
         { blockId: 'blk-opp', publishedBy: 'player2', creditsEscrowed: { player2: 5 }, isZkProven: false },
       ],
-      chain: [{ id: 'blk-opp', publishedBy: 'player2', transactions: [], isPending: true }],
+      chain: [{ id: 'blk-opp', publishedBy: 'player2', transactions: [], isPending: true, creditsAwarded: {} }],
     })
 
     const next = applyEffect(state, playCard('player1', 'fp-1'))
@@ -165,7 +165,7 @@ describe('ZK_PROOF', () => {
       pendingBatches: [
         { blockId: 'blk-zk', publishedBy: 'player2', creditsEscrowed: { player2: 5 }, isZkProven: true },
       ],
-      chain: [{ id: 'blk-zk', publishedBy: 'player2', transactions: [], isPending: true }],
+      chain: [{ id: 'blk-zk', publishedBy: 'player2', transactions: [], isPending: true, creditsAwarded: {} }],
     })
 
     const next = applyEffect(state, playCard('player1', 'fp-zk'))

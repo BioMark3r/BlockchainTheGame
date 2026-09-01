@@ -141,21 +141,69 @@ function applyInvalidTransaction(state: GameState, action: PlayCardAction): Game
   }
 
   const stateAfterConsume = consumeCard(state, action.playerId, action.cardId)
+
+  // Deduct credits that were awarded for this block
+  const newPlayers: [typeof state.players[0], typeof state.players[1]] = [...stateAfterConsume.players] as [
+    typeof state.players[0],
+    typeof state.players[1],
+  ]
+  for (const [pidStr, awarded] of Object.entries(targetBlock.creditsAwarded)) {
+    const pid = pidStr as PlayerId
+    const pIdx = newPlayers.findIndex((p) => p.id === pid)
+    if (pIdx !== -1 && awarded) {
+      const p = newPlayers[pIdx]!
+      newPlayers[pIdx] = { ...p, credits: Math.max(0, p.credits - awarded) }
+    }
+  }
+
+  // Cancel any pending batch for this block (pending credits are never paid out)
+  const newPendingBatches = stateAfterConsume.pendingBatches.filter((pb) => pb.blockId !== action.targetBlockId)
+
   return {
     ...stateAfterConsume,
+    players: newPlayers,
     chain: stateAfterConsume.chain.filter((b) => b.id !== action.targetBlockId),
+    pendingBatches: newPendingBatches,
   }
 }
 
 function applyChainReorg(state: GameState, action: PlayCardAction): GameState {
   const stateAfterConsume = consumeCard(state, action.playerId, action.cardId)
+  const removeFrom = Math.max(0, stateAfterConsume.chain.length - 3)
+  const removedBlocks = stateAfterConsume.chain.slice(removeFrom)
+
+  // Deduct credits awarded for each removed block
+  const newPlayers: [typeof state.players[0], typeof state.players[1]] = [...stateAfterConsume.players] as [
+    typeof state.players[0],
+    typeof state.players[1],
+  ]
+  for (const block of removedBlocks) {
+    for (const [pidStr, awarded] of Object.entries(block.creditsAwarded)) {
+      const pid = pidStr as PlayerId
+      const pIdx = newPlayers.findIndex((p) => p.id === pid)
+      if (pIdx !== -1 && awarded) {
+        const p = newPlayers[pIdx]!
+        newPlayers[pIdx] = { ...p, credits: Math.max(0, p.credits - awarded) }
+      }
+    }
+  }
+
+  // Cancel pending batches for removed blocks
+  const removedIds = new Set(removedBlocks.map((b) => b.id))
+  const newPendingBatches = stateAfterConsume.pendingBatches.filter((pb) => !removedIds.has(pb.blockId))
+
   return {
     ...stateAfterConsume,
-    chain: stateAfterConsume.chain.slice(0, Math.max(0, stateAfterConsume.chain.length - 3)), // remove last 3 blocks; chainSplit state is preserved
+    players: newPlayers,
+    chain: stateAfterConsume.chain.slice(0, removeFrom),
+    pendingBatches: newPendingBatches,
   }
 }
 
 function applyFork(state: GameState, action: PlayCardAction): GameState {
+  if (state.chain.length < 3) {
+    throw new Error('Fork requires at least 3 published blocks on the chain')
+  }
   const stateAfterConsume = consumeCard(state, action.playerId, action.cardId)
   const endedState: GameState = {
     ...stateAfterConsume,
@@ -201,6 +249,7 @@ function applyBlockReward(state: GameState, action: PlayCardAction): GameState {
     publishedBy: action.playerId,
     transactions: [txCards[0]!, txCards[1]!, blockCard],
     isPending: false,
+    creditsAwarded: {},
   }
 
   let newState: GameState = { ...state, players: newPlayers, chain: [...state.chain, block] }
@@ -211,14 +260,17 @@ function applyBlockReward(state: GameState, action: PlayCardAction): GameState {
     typeof newPlayers[0],
     typeof newPlayers[1],
   ]
+  const awardedMap: Partial<Record<PlayerId, number>> = {}
   for (let i = 0; i < creditedPlayers.length; i++) {
     const p = creditedPlayers[i]!
-    const fullEarned = fullCreditsMap.get(p.id) ?? 0
-    creditedPlayers[i] = { ...p, credits: p.credits + Math.floor(fullEarned / 2) }
+    const halved = Math.floor((fullCreditsMap.get(p.id) ?? 0) / 2)
+    awardedMap[p.id] = halved
+    creditedPlayers[i] = { ...p, credits: p.credits + halved }
   }
 
-  // Reset Validator Redundancy after block
-  newState = { ...newState, players: creditedPlayers, validatorRedundancyCount: 0 }
+  // Stamp block with awarded credits; reset Validator Redundancy
+  const updatedChain = newState.chain.map((b) => b.id === blockId ? { ...b, creditsAwarded: awardedMap } : b)
+  newState = { ...newState, players: creditedPlayers, chain: updatedChain, validatorRedundancyCount: 0 }
   return newState
 }
 
@@ -255,6 +307,7 @@ function applyDataBlob(state: GameState, action: PlayCardAction): GameState {
     publishedBy: action.playerId,
     transactions: [blobCard, txCard],
     isPending: false,
+    creditsAwarded: {},
   }
 
   let newState: GameState = { ...state, players: newPlayers, chain: [...state.chain, block] }
@@ -265,14 +318,15 @@ function applyDataBlob(state: GameState, action: PlayCardAction): GameState {
     typeof newPlayers[0],
     typeof newPlayers[1],
   ]
+  const awardedMap: Partial<Record<PlayerId, number>> = {}
 
   for (let i = 0; i < creditedPlayers.length; i++) {
     const p = creditedPlayers[i]!
     let earned = creditsMap.get(p.id) ?? 0
-    // Bridge doubles publisher's credits
     if (newState.bridgeActive === action.playerId && p.id === action.playerId) {
       earned *= 2
     }
+    awardedMap[p.id] = earned
     creditedPlayers[i] = { ...p, credits: p.credits + earned }
   }
 
@@ -287,9 +341,11 @@ function applyDataBlob(state: GameState, action: PlayCardAction): GameState {
     mevActive = null
   }
 
+  const updatedChain = newState.chain.map((b) => b.id === blockId ? { ...b, creditsAwarded: awardedMap } : b)
   newState = {
     ...newState,
     players: creditedPlayers,
+    chain: updatedChain,
     validatorRedundancyCount: 0,
     bridgeActive: null,
     zkProofActive: newState.zkProofActive === action.playerId ? null : newState.zkProofActive,
@@ -330,6 +386,7 @@ function applyOptimisticRollup(state: GameState, action: PlayCardAction): GameSt
     publishedBy: action.playerId,
     transactions: [orCard, tx1, tx2],
     isPending: !isZkProven,
+    creditsAwarded: {},
   }
 
   let newState: GameState = {
@@ -355,10 +412,12 @@ function applyOptimisticRollup(state: GameState, action: PlayCardAction): GameSt
       typeof newPlayers[0],
       typeof newPlayers[1],
     ]
+    const awardedMap: Partial<Record<PlayerId, number>> = {}
     for (let i = 0; i < creditedPlayers.length; i++) {
       const p = creditedPlayers[i]!
       let earned = creditsMap.get(p.id) ?? 0
       if (p.id === action.playerId) earned *= bridgeMultiplier
+      awardedMap[p.id] = earned
       creditedPlayers[i] = { ...p, credits: p.credits + earned }
     }
     // MEV
@@ -370,9 +429,11 @@ function applyOptimisticRollup(state: GameState, action: PlayCardAction): GameSt
       creditedPlayers[mevIdx] = { ...creditedPlayers[mevIdx]!, credits: creditedPlayers[mevIdx]!.credits + stolen }
       mevActive = null
     }
+    const updatedChain = newState.chain.map((b) => b.id === blockId ? { ...b, creditsAwarded: awardedMap } : b)
     newState = {
       ...newState,
       players: creditedPlayers,
+      chain: updatedChain,
       validatorRedundancyCount: 0,
       bridgeActive: null,
       mevActive,

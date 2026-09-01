@@ -35,6 +35,7 @@ export interface Block {
   publishedBy: PlayerId
   transactions: Card[]
   isPending: boolean
+  creditsAwarded: Partial<Record<PlayerId, number>>
 }
 
 export type PlayerId = 'player1' | 'player2' | 'cpu'

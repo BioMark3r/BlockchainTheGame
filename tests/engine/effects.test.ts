@@ -8,6 +8,13 @@ function playCard(playerId: 'player1' | 'player2', cardId: string, targetBlockId
   return { type: 'PLAY_CARD' as const, playerId, cardId, targetBlockId }
 }
 
+// Minimal block stub (no tracked credits) for test chain setup
+function stubBlock(id: string, by: 'player1' | 'player2') {
+  return { id, publishedBy: by as const, transactions: [], isPending: false, creditsAwarded: {} }
+}
+
+const THREE_BLOCKS = [stubBlock('b1', 'player1'), stubBlock('b2', 'player2'), stubBlock('b3', 'player1')]
+
 describe('VALIDATOR effect', () => {
   it('moves card from hand to validators', () => {
     const card = makeCard(CardType.VALIDATOR, 'v-1')
@@ -131,8 +138,9 @@ describe('INVALID_TRANSACTION effect', () => {
     const targetBlock = {
       id: 'block-1',
       publishedBy: 'player2' as const,
-      transactions: [tx1, tx2, tx3] as [typeof tx1, typeof tx2, typeof tx3],
+      transactions: [tx1, tx2, tx3],
       isPending: false,
+      creditsAwarded: {},
     }
     const state = makeState({
       players: [makePlayer('player1', { hand: [card] }), makePlayer('player2')],
@@ -170,8 +178,9 @@ describe('CHAIN_REORG effect', () => {
     const block = {
       id: 'block-1',
       publishedBy: 'player1' as const,
-      transactions: [tx1, tx2, tx3] as [typeof tx1, typeof tx2, typeof tx3],
+      transactions: [tx1, tx2, tx3],
       isPending: false,
+      creditsAwarded: {},
     }
     const state = makeState({
       players: [makePlayer('player1', { hand: [card] }), makePlayer('player2')],
@@ -201,6 +210,7 @@ describe('FORK effect', () => {
         makePlayer('player1', { hand: [card], credits: 5 }),
         makePlayer('player2', { credits: 3 }),
       ],
+      chain: THREE_BLOCKS,
     })
     const next = applyEffect(state, playCard('player1', 'fork-1'))
     expect(next.phase).toBe('ended')
@@ -214,6 +224,7 @@ describe('FORK effect', () => {
         makePlayer('player1', { hand: [card], credits: 10 }),
         makePlayer('player2', { credits: 3 }),
       ],
+      chain: THREE_BLOCKS,
     })
     const next = applyEffect(state, playCard('player1', 'fork-1'))
     expect(next.winner).toBe('player1')
@@ -226,6 +237,7 @@ describe('FORK effect', () => {
         makePlayer('player1', { hand: [card], credits: 5 }),
         makePlayer('player2', { credits: 5 }),
       ],
+      chain: THREE_BLOCKS,
     })
     const next = applyEffect(state, playCard('player1', 'fork-1'))
     expect(next.winner).toBeNull()

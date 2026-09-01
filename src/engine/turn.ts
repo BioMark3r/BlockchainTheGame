@@ -77,7 +77,15 @@ export function resolvePendingBatches(state: GameState, forPlayerId: PlayerId): 
 
   const remainingBatches = state.pendingBatches.filter((pb) => pb.publishedBy !== forPlayerId)
 
-  return { ...state, players: newPlayers, pendingBatches: remainingBatches }
+  // Stamp resolved blocks with their credited amounts so Chain Reorg can deduct correctly
+  const resolvedIds = new Set(myBatches.map((pb) => pb.blockId))
+  const updatedChain = state.chain.map((b) => {
+    if (!resolvedIds.has(b.id)) return b
+    const pb = myBatches.find((batch) => batch.blockId === b.id)!
+    return { ...b, creditsAwarded: pb.creditsEscrowed as Partial<Record<PlayerId, number>>, isPending: false }
+  })
+
+  return { ...state, players: newPlayers, chain: updatedChain, pendingBatches: remainingBatches }
 }
 
 function fail(state: GameState, error: string): ActionResult {
@@ -205,6 +213,7 @@ function handlePublishBlock(state: GameState, action: PublishBlockAction): Actio
     publishedBy: action.playerId,
     transactions: txCards,
     isPending: false,
+    creditsAwarded: {},
   }
 
   // Remove transaction cards from hand, move to discard
@@ -246,6 +255,7 @@ function handlePublishBlock(state: GameState, action: PublishBlockAction): Actio
     typeof newPlayers[1],
   ]
 
+  const awardedMap: Partial<Record<PlayerId, number>> = {}
   for (let i = 0; i < creditedPlayers.length; i++) {
     const p = creditedPlayers[i]!
     let earned = creditsMap.get(p.id) ?? 0
@@ -253,6 +263,7 @@ function handlePublishBlock(state: GameState, action: PublishBlockAction): Actio
     if (newState.bridgeActive === action.playerId && p.id === action.playerId) {
       earned *= 2
     }
+    awardedMap[p.id] = earned
     creditedPlayers[i] = { ...p, credits: p.credits + earned }
   }
 
@@ -267,10 +278,14 @@ function handlePublishBlock(state: GameState, action: PublishBlockAction): Actio
     mevActive = null
   }
 
+  // Stamp block with awarded credits
+  const chainWithCredits = newState.chain.map((b) => b.id === blockId ? { ...b, creditsAwarded: awardedMap } : b)
+
   const nextPlayer = nextTurn(newState)
   newState = {
     ...newState,
     players: creditedPlayers,
+    chain: chainWithCredits,
     currentTurn: nextPlayer,
     validatorRedundancyCount: 0,
     bridgeActive: null,
