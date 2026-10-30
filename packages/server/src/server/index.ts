@@ -1,4 +1,6 @@
 import { createServer } from 'http'
+import { readFileSync, existsSync } from 'fs'
+import { extname, join, resolve, normalize } from 'path'
 import { WebSocketServer, WebSocket } from 'ws'
 import { RoomManager } from './rooms.js'
 import { ReconnectManager } from './reconnect.js'
@@ -6,7 +8,56 @@ import { createMessageHandler } from './handlers.js'
 import { checkRateLimit } from './rateLimit.js'
 import { handleLeaderboardRoute } from './leaderboard.js'
 import { loadReplay } from './replay.js'
-import type { ServerResponse } from 'http'
+import type { IncomingMessage, ServerResponse } from 'http'
+
+// ---------------------------------------------------------------------------
+// Static file serving (used when CLIENT_DIST is set — Fly.io single-container)
+// ---------------------------------------------------------------------------
+
+const CLIENT_DIST = process.env['CLIENT_DIST']
+  ? resolve(process.env['CLIENT_DIST'])
+  : null
+
+const MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js':   'application/javascript',
+  '.mjs':  'application/javascript',
+  '.css':  'text/css',
+  '.json': 'application/json',
+  '.svg':  'image/svg+xml',
+  '.png':  'image/png',
+  '.jpg':  'image/jpeg',
+  '.ico':  'image/x-icon',
+  '.woff': 'font/woff',
+  '.woff2':'font/woff2',
+  '.ttf':  'font/ttf',
+}
+
+function serveStatic(_req: IncomingMessage, res: ServerResponse, urlPath: string): boolean {
+  if (!CLIENT_DIST) return false
+
+  // Sanitize path to prevent directory traversal
+  const safePath = normalize(urlPath).replace(/^(\.\.(\/|\\|$))+/, '')
+  const filePath = join(CLIENT_DIST, safePath)
+  if (!filePath.startsWith(CLIENT_DIST)) return false  // extra safety check
+
+  if (existsSync(filePath) && !safePath.endsWith('/')) {
+    const mime = MIME[extname(filePath)] ?? 'application/octet-stream'
+    res.writeHead(200, { 'Content-Type': mime })
+    res.end(readFileSync(filePath))
+    return true
+  }
+
+  // SPA fallback — serve index.html for any unmatched route
+  const index = join(CLIENT_DIST, 'index.html')
+  if (existsSync(index)) {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+    res.end(readFileSync(index))
+    return true
+  }
+
+  return false
+}
 
 const PORT = parseInt(process.env['PORT'] ?? '3001', 10)
 
@@ -54,6 +105,10 @@ const httpServer = createServer(async (req, res) => {
 
   const handled = await handleLeaderboardRoute(req, res)
   if (handled) return
+
+  // Serve the React SPA (only when CLIENT_DIST is set — i.e. Fly.io deployment)
+  if (serveStatic(req, res, url.split('?')[0]!)) return
+
   res.writeHead(200, { 'Content-Type': 'text/plain' })
   res.end('Blockchain: The Game — WebSocket server\n')
 })

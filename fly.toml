@@ -1,0 +1,31 @@
+# Fly.io configuration for Blockchain: The Game
+# Before deploying:
+#   1. Change `app` to your chosen app name (must be globally unique on fly.io)
+#   2. Run: fly volumes create btg_data --size 1 --region iad
+#   3. Run: fly deploy
+
+app = "btg-game"        # <-- change this to your unique app name
+primary_region = "iad"  # change to nearest region (lhr=London, ams=Amsterdam, etc.)
+
+[build]
+  dockerfile = "Dockerfile.fly"
+
+[env]
+  PORT = "3001"
+  CLIENT_DIST = "packages/client/dist"
+
+[http_service]
+  internal_port = 3001
+  force_https = true          # auto-redirect http → https; wss:// works automatically
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 1    # keep one machine alive so active games aren't killed
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"
+
+# Persistent volume for user accounts, leaderboard, and replays
+[[mounts]]
+  source = "btg_data"
+  destination = "/app/packages/server/data"
