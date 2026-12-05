@@ -1,5 +1,5 @@
 # Stage 1: build the React app
-FROM node:20-alpine AS builder
+FROM node:24.22.3-alpine AS builder
 WORKDIR /app
 
 # Copy ALL workspace manifests first so npm ci can resolve the workspace graph
@@ -20,7 +20,7 @@ COPY packages/client/ ./packages/client/
 RUN npm run build --workspace=packages/client
 
 # Stage 2: serve the built SPA with nginx
-FROM nginx:alpine
+FROM nginx:stable-alpine
 COPY --from=builder /app/packages/client/dist /usr/share/nginx/html
 COPY packages/client/nginx.conf /etc/nginx/conf.d/default.conf
 EXPOSE 80

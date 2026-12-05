@@ -1,7 +1,8 @@
-import pkg from '../node_modules/ws/index.js'
-const { WebSocket } = pkg
+import { deepStrictEqual } from 'node:assert/strict'
+import { once } from 'node:events'
+import { WebSocket } from 'ws'
 
-const WS_URL = 'ws://localhost:3001'
+const WS_URL = process.env.WS_URL ?? 'ws://localhost:3001'
 const TIMEOUT_MS = 5000
 
 // ---------------------------------------------------------------------------
@@ -119,29 +120,39 @@ async function main() {
     console.log('\n[Setup] Player1 creating room...')
     send(ws1, { type: 'CREATE_ROOM', vsComp: false })
     const roomCreated = await waitForMessage(ws1, 'ROOM_CREATED')
-    const { roomCode, playerToken: token1 } = roomCreated
+    const { roomCode } = roomCreated
     console.log(`[Setup] Room created: ${roomCode}`)
 
-    // Step 2: player2 joins
+    // Register both start listeners before joining. JOINED and STARTED can
+    // arrive together in the same WebSocket read.
     console.log('[Setup] Player2 joining room...')
-    send(ws2, { type: 'JOIN_ROOM', roomCode })
-    const roomJoined = await waitForMessage(ws2, 'ROOM_JOINED')
-    const token2 = roomJoined.playerToken
-    console.log(`[Setup] Player2 joined, token: ${token2.slice(0, 8)}...`)
-
-    // Step 3: both receive GAME_STARTED
-    const [gameStarted1, gameStarted2] = await Promise.all([
+    const joined = Promise.all([
+      waitForMessage(ws2, 'ROOM_JOINED'),
       waitForMessage(ws1, 'GAME_STARTED'),
       waitForMessage(ws2, 'GAME_STARTED'),
     ])
+    send(ws2, { type: 'JOIN_ROOM', roomCode })
+    const [roomJoined, gameStarted1, gameStarted2] = await joined
     let state = gameStarted1.state
+    deepStrictEqual(gameStarted2.state, state)
+
+    const disconnected = once(ws2, 'close')
+    ws2.close()
+    await disconnected
+    ws2 = await connect()
+    ws2.on('error', err => { fatalError = err })
+    const rejoined = waitForMessage(ws2, 'GAME_STATE')
+    send(ws2, { type: 'REJOIN', roomCode, playerToken: roomJoined.playerToken })
+    deepStrictEqual((await rejoined).state, state)
+    console.log('[Setup] Player2 reconnected with the same game state')
+
     console.log(`[Setup] Game started! First turn: ${state.currentTurn}`)
     console.log(`        Phase: ${state.phase}`)
 
     // Map playerId -> ws and token
     const players = {
-      player1: { ws: ws1, token: token1 },
-      player2: { ws: ws2, token: token2 },
+      player1: ws1,
+      player2: ws2,
     }
 
     // Step 4: simulate up to 20 turns
@@ -152,7 +163,7 @@ async function main() {
       if (fatalError) throw fatalError
 
       const activeId = state.currentTurn
-      const { ws: activeWs } = players[activeId]
+      const activeWs = players[activeId]
 
       const action = pickAction(state, activeId)
       turnsPlayed++
@@ -162,15 +173,16 @@ async function main() {
          action.type === 'PLAY_CARD' ? ` (card: ${action.cardId})` :
          ` (discard ${action.cardIdsToDiscard?.length ?? 0} cards)`))
 
-      send(activeWs, { type: 'ACTION', action })
-
       // Server broadcasts GAME_STATE to BOTH players — drain both to avoid stale queue buildup
       const passiveId = activeId === 'player1' ? 'player2' : 'player1'
-      const { ws: passiveWs } = players[passiveId]
-      const [stateMsg] = await Promise.all([
+      const passiveWs = players[passiveId]
+      const updated = Promise.all([
         waitForMessage(activeWs, 'GAME_STATE'),
         waitForMessage(passiveWs, 'GAME_STATE'),
       ])
+      send(activeWs, { type: 'ACTION', action })
+      const [stateMsg, otherStateMsg] = await updated
+      deepStrictEqual(otherStateMsg.state, stateMsg.state)
       state = stateMsg.state
 
       const p1 = state.players.find(p => p.id === 'player1')

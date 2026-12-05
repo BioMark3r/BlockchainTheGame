@@ -87,12 +87,12 @@ The player with the **most credits** at that point wins. If it is a tie, the gam
 
 ## 🚀 Getting Started
 
-**Prerequisites:** Node.js 18+ and npm
+Use Node.js 24.22.3 and npm 11.19.1. Run `nvm use` if you manage Node with nvm.
 
 ```bash
 git clone https://github.com/BioMark3r/BlockchainTheGame
 cd BlockchainTheGame
-npm install
+npm ci
 ```
 
 ### Start both server and client (development)
@@ -117,8 +117,25 @@ npm run dev --workspace=packages/client
 
 ```bash
 npm run build
-npm start --workspace=packages/server
+npm start
 ```
+
+For a local production-client preview, run `npm run preview --workspace=packages/client`
+in a second terminal. Open the printed URL with the game server listening on port 3001.
+
+### Build locally without network access
+
+On a connected machine with the same OS and architecture, run `npm ci` to
+populate your npm cache. With that cache and the same lockfile, run:
+
+```bash
+npm ci --offline
+npm run build
+npm test
+```
+
+Start the server and preview as above to play over localhost. Multiplayer still
+requires both browsers to be able to reach the same game server.
 
 ---
 
@@ -136,7 +153,13 @@ When you open the game, you can:
 
 ```bash
 npm test
+# With the game server running on port 3001
+node scripts/e2e-test.mjs
 ```
+
+The WebSocket smoke test plays up to 20 multiplayer turns and checks that a
+disconnected player can rejoin with the same game state. See
+[dependency maintenance](docs/dependency-maintenance.md) for audit and CI commands.
 
 ---
 

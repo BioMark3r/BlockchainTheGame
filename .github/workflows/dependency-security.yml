@@ -1,0 +1,92 @@
+name: Dependency security and build
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: npm audit (${{ matrix.scope }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - scope: production
+            flags: --omit=dev
+          - scope: full
+            flags: ''
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - run: npm audit --audit-level=info ${{ matrix.flags }}
+
+  test:
+    name: Unit and integration tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm test
+
+  build:
+    name: TypeScript and production builds
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+
+  docker:
+    name: Docker build and multiplayer smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - run: npm ci --omit=dev
+      - run: docker compose build
+      - run: docker compose up -d
+      - name: Wait for nginx and the game server
+        run: curl --fail --retry 15 --retry-all-errors --retry-delay 2 http://localhost/api/leaderboard
+      - name: Play a multiplayer game through nginx
+        run: WS_URL=ws://localhost/ws node scripts/e2e-test.mjs
+      - name: Collect container logs
+        if: failure()
+        run: docker compose logs
+      - name: Stop test containers
+        if: always()
+        run: docker compose down -v
+
+  required:
+    name: Dependency remediation gate
+    runs-on: ubuntu-latest
+    needs: [audit, test, build, docker]
+    if: always()
+    steps:
+      - name: Require every job to pass
+        env:
+          AUDIT: ${{ needs.audit.result }}
+          TEST: ${{ needs.test.result }}
+          BUILD: ${{ needs.build.result }}
+          DOCKER: ${{ needs.docker.result }}
+        run: |
+          for result in "$AUDIT" "$TEST" "$BUILD" "$DOCKER"; do
+            test "$result" = success || exit 1
+          done
