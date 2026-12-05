@@ -9,11 +9,9 @@
     "start": "node dist/packages/server/src/server/index.js"
   },
   "dependencies": {
-    "uuid": "^10.0.0",
     "ws": "^8.17.1"
   },
   "devDependencies": {
-    "@types/uuid": "^10.0.0",
     "@types/ws": "^8.5.10",
     "tsx": "^4.15.7"
   }
