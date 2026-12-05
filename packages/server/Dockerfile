@@ -1,21 +1,24 @@
-FROM node:20-alpine
+FROM node:24.22.3-alpine AS builder
 WORKDIR /app
 
-# Copy ALL workspace manifests so npm ci can resolve the workspace graph
 COPY package.json package-lock.json ./
 COPY packages/server/package.json ./packages/server/
 COPY packages/client/package.json ./packages/client/
-
-# Install all deps (includes tsx, which is used to run the server)
 RUN npm ci
 
-# Copy source files
 COPY src/ ./src/
 COPY packages/server/ ./packages/server/
+RUN npm run build --workspace=packages/server
+
+FROM node:24.22.3-alpine
+WORKDIR /app
+
+COPY package.json package-lock.json ./
+COPY packages/server/package.json ./packages/server/
+COPY packages/client/package.json ./packages/client/
+RUN npm ci --omit=dev
+COPY --from=builder /app/packages/server/dist/server.js ./packages/server/dist/server.js
 
 EXPOSE 3001
 ENV PORT=3001
-
-# Use tsx to run TypeScript directly — avoids tsc output path issues caused
-# by rootDir being two levels above the server package directory.
-CMD ["node_modules/.bin/tsx", "packages/server/src/server/index.ts"]
+CMD ["node", "packages/server/dist/server.js"]
