@@ -14,9 +14,9 @@
     "start": "node packages/server/dist/server.js"
   },
   "devDependencies": {
-    "concurrently": "^8.2.2",
-    "typescript": "^5.4.5",
-    "vite": "^7.3.8",
+    "concurrently": "^10.1.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
     "vitest": "^5.1.2"
   },
   "engines": {
