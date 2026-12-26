@@ -3,7 +3,7 @@
 # both the WebSocket/API and the compiled static files.
 
 # --- Build the React client ---
-FROM node:20-alpine AS builder
+FROM node:26-alpine AS builder
 WORKDIR /app
 
 COPY package.json package-lock.json ./
@@ -18,7 +18,7 @@ COPY packages/client/ ./packages/client/
 RUN npm run build --workspace=packages/client
 
 # --- Runtime ---
-FROM node:20-alpine
+FROM node:26-alpine
 WORKDIR /app
 
 COPY package.json package-lock.json ./
